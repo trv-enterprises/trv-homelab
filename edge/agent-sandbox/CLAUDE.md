@@ -48,5 +48,9 @@ limactl create --name=agents --tty=false agents.yaml && limactl start agents
   stopped instance.
 - The hostagent listens on a second localhost port besides SSH: that is its DNS
   resolver, not a forwarded guest port.
+- Start at login with `limactl autostart enable agents` (`start-at-login` is
+  deprecated). It writes a per-user LaunchAgent, so the VM still needs that
+  user to be logged in. Bootstrapping the agent by hand does not fire
+  `RunAtLoad`; test it with `launchctl kickstart gui/<uid>/io.lima-vm.autostart.agents`.
 - Provision scripts rerun on every boot, so the firewall is rewritten each
   start; a manual `nft` change does not survive a restart.
