@@ -1,0 +1,99 @@
+# agents.yaml — isolated Lima VM on macbook-pro-16 for running agents against
+# the local model server.
+#
+# Isolation properties (verify with the checks in README.md after any change):
+#   - nothing from the Mac is mounted (no _default/mounts base, mounts: [])
+#   - no guest port is forwarded to the Mac, and the Docker socket is not exposed
+#   - egress: model port on the Mac, DNS, public internet. LAN, tailnet and every
+#     other service on the Mac are rejected by nftables in the guest
+#   - Docker is rootless, so a container escape lands in an unprivileged account
+#     that cannot change the firewall
+#
+# Create:  limactl create --name=agents --tty=false agents.yaml && limactl start agents
+minimumLimaVersion: 2.0.0
+base:
+- template:_images/ubuntu-lts
+
+vmType: vz
+cpus: 4
+memory: 8GiB
+disk: 60GiB
+mounts: []
+
+containerd:
+  system: false
+  user: false
+
+# Nothing the VM listens on is exposed on the Mac (limactl's own SSH is exempt).
+portForwards:
+- guestIP: 0.0.0.0
+  guestIPMustBeZero: false
+  proto: any
+  ignore: true
+
+param:
+  # llama-server on the Mac. 8080 is taken by the dashboard's Caddy.
+  modelPort: "8181"
+
+provision:
+# Egress firewall. Order matters: the Mac (192.168.5.2) is inside 192.168.0.0/16,
+# so the model-port accept must come before the private-range reject.
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    export DEBIAN_FRONTEND=noninteractive
+    command -v nft >/dev/null 2>&1 || { apt-get update && apt-get install -y nftables; }
+    GW=$(ip -4 route show default | awk '{print $3; exit}')
+    DNS=$(resolvectl dns 2>/dev/null | grep -oE '([0-9]+\.){3}[0-9]+' | sort -u | paste -sd, -)
+    [ -n "$DNS" ] || DNS=$GW
+    cat > /etc/nftables.conf <<NFT
+    flush ruleset
+    table inet egress {
+      chain output {
+        type filter hook output priority 0; policy accept;
+        oifname "lo" accept
+        ct state established,related accept
+        ip daddr 192.168.5.2 tcp dport {{.Param.modelPort}} accept
+        ip daddr { $DNS } udp dport 53 accept
+        ip daddr { $DNS } tcp dport 53 accept
+        ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } reject
+        ip6 daddr { fc00::/7, fe80::/10 } reject
+      }
+    }
+    NFT
+    systemctl enable nftables
+    systemctl restart nftables
+
+# Rootless Docker, from Lima's bundled docker template (minus the host socket forward).
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    command -v docker >/dev/null 2>&1 && exit 0
+    export DEBIAN_FRONTEND=noninteractive
+    curl -fsSL https://get.docker.com | sh
+    systemctl disable --now docker.service docker.socket containerd.service containerd.socket || true
+    systemctl mask docker.service docker.socket containerd.service containerd.socket || true
+    apt-get install -y uidmap dbus-user-session
+- mode: user
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    systemctl --user start dbus
+    dockerd-rootless-setuptool.sh install
+    docker context use rootless
+
+probes:
+- script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    if ! timeout 30s bash -c "until command -v docker >/dev/null 2>&1; do sleep 3; done"; then
+      echo >&2 "docker is not installed yet"
+      exit 1
+    fi
+    if ! timeout 30s bash -c "until pgrep rootlesskit; do sleep 3; done"; then
+      echo >&2 "rootlesskit (used by rootless docker) is not running"
+      exit 1
+    fi
+  hint: See "/var/log/cloud-init-output.log" in the guest

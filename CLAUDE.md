@@ -25,6 +25,7 @@ tailnet address, key, or secret. RFC1918 LAN addresses are acceptable.
   - `edge/presence-sensor/` -- Go collector: dedicated presence sensors (Aqara FP300) from Z2M -> ts-store
   - `edge/synology-snmp/` -- Synology NAS SNMP collector: vendor MIBs + OID -> ts-store field map
   - `edge/seaweedfs/` -- Single-node S3-compatible store (SeaweedFS) for dev/driver tests; compose + identity verifier
+  - `edge/agent-sandbox/` -- Lima VM definition + isolation check for running agents next to a native model server on a Mac (see its CLAUDE.md)
 - `devices/` -- Per-device instance configs (thin, reference edge/ configs)
 - `tools/` -- Development and testing utilities
   - `tools/ansible/` -- Ansible playbooks and roles for deployment
