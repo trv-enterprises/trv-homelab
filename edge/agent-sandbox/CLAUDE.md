@@ -6,6 +6,11 @@ Linux guest on Apple Silicon has no Metal GPU; the VM is the security boundary
 for everything that can act.
 
 - `agents.yaml` -- the VM definition (Ubuntu LTS, rootless Docker, egress firewall).
+- `llama-server.plist` -- LaunchAgent template for the native model server
+  (llama.cpp from Homebrew) on the model port, bound to `127.0.0.1`. Like the
+  VM's autostart agent it is per-user, so it runs only while that user is
+  logged in. `KeepAlive` restarts it; unload with
+  `launchctl bootout gui/<uid>/local.llama-server` before swapping models.
 - `verify.sh` -- isolation check. Run it on the Mac after any change to the
   definition and after a Lima upgrade. Pass the deployment's LAN and tailnet
   addresses as `label=host:port` arguments; they must all come back blocked.
