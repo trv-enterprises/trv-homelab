@@ -1,0 +1,114 @@
+# comfy-agent
+
+A terminal chat that lets a local language model draft ComfyUI workflows.
+Go, standard library only, one executable, no files read or written locally.
+
+## Why it is built this way
+
+An "agent" is a model in a loop where some replies are treated as actions.
+The model never executes anything; this program does. So the list of tools
+in `tools.go` is the whole security boundary, and the rule for changing it
+is: start with the least access, add an ability only when the need is real
+and the risk is understood.
+
+What the model can cause, in full:
+
+| Tool | Effect | ComfyUI call |
+|---|---|---|
+| `search_nodes`, `node_info` | read the node catalog (loaded once at start) | `GET /object_info` |
+| `list_workflows` | list saved workflow paths | `GET /userdata?dir=workflows` |
+| `read_workflow` | read one file under `workflows/` | `GET /userdata/workflows%2F…` |
+| `save_workflow` | write `workflows/agent/<name>.json` after validation | `POST /userdata/workflows%2Fagent%2F…` |
+
+Deliberately absent: queueing a run (`POST /prompt`), deleting, uploading,
+installing nodes, any shell or local file access, any web access.
+
+Other guards:
+
+- The HTTP clients ignore proxy settings and refuse redirects, so neither
+  server can send the program to a third address. The two base addresses
+  come from flags and must be bare `http(s)://host:port`.
+- A saved name is limited to letters, digits, space, `_` and `-`, so it
+  cannot form a path. Reads reject `..` and anything not ending in `.json`.
+- Node types marked `api_node` in the catalog (they send the inputs to an
+  outside paid service) are hidden from search and rejected by validation.
+- A lookup repeated word for word in one request is answered with a short
+  notice instead of being run again, and one request is capped at
+  `-max-steps` model calls (default 30).
+
+**This only holds while ComfyUI has no custom nodes and no ComfyUI-Manager.**
+A workflow can only chain installed node types, so a custom node that runs
+code or fetches URLs widens what a saved workflow can do when the user runs
+it. Re-read the tool list against the catalog after installing any.
+
+## Workflow format
+
+The model writes ComfyUI's **API format** (`{"1": {"class_type": …,
+"inputs": {…}}}`), not the editor's layout format. Reasons:
+
+- It names every input, so it can be checked against `/object_info`. The
+  editor format stores widget values as a bare positional list whose order
+  depends on front-end rules (seed control widgets, upload widgets, dynamic
+  inputs). Predicting that list from the catalog matched only 2268 of 2560
+  nodes in a corpus of 168 real workflows, and the misses would be silent
+  wrong values.
+- The editor opens an API-format file through **Workflow > Open (Ctrl+O)**
+  or drag-and-drop onto the canvas, building the layout itself. Reading the
+  1.61 front-end code, the workflow *sidebar* passes the file straight to
+  the editor-format loader, so clicking an API-format file there is not
+  expected to work (not tested in a browser as of 2026-12-29).
+
+Consequences: subgraphs are flattened, notes are lost, and "randomize" on a
+seed cannot be expressed (every seed is a fixed number).
+
+Newer node inputs: a `COMFY_DYNAMICCOMBO_V3` input takes one of its option
+keys, and that option's own inputs are written `"<input>.<name>"`. A
+`COMFY_AUTOGROW_V3` input is written as `"<input>.<slot name>"` entries.
+The validator checks these when present but does not demand the
+sub-inputs, because ComfyUI fills their defaults.
+
+## Validation
+
+`ValidateGraph` (graph.go) checks: known local node types, required inputs
+present, no unknown inputs, numbers in range, choices copied exactly from
+the catalog (this is what catches a wrong model file name), connections
+that point at an existing node and output with a matching type, at least
+one output node, no loops. Its messages are written for the model to act
+on. It was compared with ComfyUI's own validator on a 31-node LTX graph the
+model produced: ComfyUI found nothing further. (To ask ComfyUI's validator
+without running anything, post the graph to `/prompt` with a required
+literal input removed from every output node: the reply lists every error
+in the graph and nothing is queued.)
+
+Passing validation means ComfyUI will accept the graph. It does not mean
+the result looks good.
+
+## Reading saved workflows
+
+Editor-format files are 40-130 KB, far more than the model's context, so
+`read_workflow` returns a summary: per node its type, widget values and
+incoming connections, subgraph contents included. A node type missing from
+the catalog is marked `NOT AVAILABLE HERE`; without that mark the model
+searched in circles for a custom node an example file used.
+
+## Context
+
+History is kept under about 60,000 characters by emptying the oldest tool
+results (JSON runs near 3 characters per token; the server here has a
+32,768-token context). Each tool result is capped at 8,000 characters.
+Nothing is stored between runs.
+
+## Build and run
+
+```bash
+go test -race ./...
+GOOS=windows GOARCH=amd64 go build -trimpath -o comfy-agent.exe .
+comfy-agent -model http://<model-host>:<port> [-comfy http://127.0.0.1:8188]
+comfy-agent -model … -ask "one request"     # answer once and exit
+```
+
+`-model` is any OpenAI-compatible chat endpoint with tool calling
+(llama-server). In the chat, `/new` starts over and `/quit` exits.
+
+Everything the user types, and the node catalog, saved workflow summaries
+and input file names the tools return, is sent to the model server.

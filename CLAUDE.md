@@ -26,6 +26,7 @@ tailnet address, key, or secret. RFC1918 LAN addresses are acceptable.
   - `edge/synology-snmp/` -- Synology NAS SNMP collector: vendor MIBs + OID -> ts-store field map
   - `edge/seaweedfs/` -- Single-node S3-compatible store (SeaweedFS) for dev/driver tests; compose + identity verifier
   - `edge/agent-sandbox/` -- Lima VM definition + isolation check for running agents next to a native model server on a Mac (see its CLAUDE.md)
+  - `edge/comfy-agent/` -- Go terminal chat: a local model drafts ComfyUI workflows through five fixed tools, save-only (see its CLAUDE.md)
 - `devices/` -- Per-device instance configs (thin, reference edge/ configs)
 - `tools/` -- Development and testing utilities
   - `tools/ansible/` -- Ansible playbooks and roles for deployment
