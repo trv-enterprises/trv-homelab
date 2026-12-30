@@ -300,7 +300,13 @@ func (v *validator) checkLiteral(id, key string, spec InputSpec, val any) {
 		}
 		bad("one of the choices node_info lists for it, copied exactly")
 	default:
-		if !strings.HasPrefix(spec.Type, "COMFY_") && spec.Type != "*" {
+		// These take any type, but only as a connection: the editor gives
+		// them no field, so a plain value would be lost when the file opens.
+		if spec.Type == "*" || spec.Type == "COMFY_MATCHTYPE_V3" {
+			bad("a connection [\"<node id>\", <output index>]; put the value in a primitive node (search_nodes: primitive) and connect that")
+			return
+		}
+		if !strings.HasPrefix(spec.Type, "COMFY_") {
 			bad(fmt.Sprintf("a connection [\"<node id>\", <output index>] from a node with a %s output", spec.Type))
 		}
 	}

@@ -99,6 +99,16 @@ func TestNoOutputNodeAndLoop(t *testing.T) {
 	}
 }
 
+func TestAnyTypeInputNeedsConnection(t *testing.T) {
+	nodes := catalog(t)
+	nodes["Switch"] = &NodeDef{Name: "Switch", OutputNode: true,
+		Inputs: []InputSpec{{Name: "on_false", Type: "COMFY_MATCHTYPE_V3", Required: true}}}
+	errs := ValidateGraph(graph(t, `{"1": {"class_type": "Switch", "inputs": {"on_false": "text"}}}`), nodes)
+	if !strings.Contains(strings.Join(errs, "\n"), "primitive node") {
+		t.Fatalf("a plain value would be lost in the editor; want an error, got %v", errs)
+	}
+}
+
 func TestValidName(t *testing.T) {
 	for _, ok := range []string{"fox video", "a", "LTX_t2v-2"} {
 		if !validName(ok) {

@@ -91,23 +91,40 @@ it. Re-read the tool list against the catalog after installing any.
 
 ## Workflow format
 
-The model writes ComfyUI's **API format** (`{"1": {"class_type": …,
-"inputs": {…}}}`), not the editor's layout format. Reasons:
+Two formats are involved. The model writes ComfyUI's **API format**
+(`{"1": {"class_type": …, "inputs": {…}}}`), because it names every input
+and so can be checked against `/object_info`. `save_workflow` then converts
+the checked graph to the **editor format** (`editor.go`), because that is the
+only one ComfyUI's workflow sidebar opens: an API-format file there fails
+with "e is not iterable" (seen 2026-12-30; files saved before then are API
+format and open only with Ctrl+O).
 
-- It names every input, so it can be checked against `/object_info`. The
-  editor format stores widget values as a bare positional list whose order
-  depends on front-end rules (seed control widgets, upload widgets, dynamic
-  inputs). Predicting that list from the catalog matched only 2268 of 2560
-  nodes in a corpus of 168 real workflows, and the misses would be silent
-  wrong values.
-- The editor opens an API-format file through **Workflow > Open (Ctrl+O)**
-  or drag-and-drop onto the canvas, building the layout itself. Reading the
-  1.61 front-end code, the workflow *sidebar* passes the file straight to
-  the editor-format loader, so clicking an API-format file there fails with
-  an error (confirmed in a browser 2026-12-30).
+- **Values are written by name** (`widgets_values_named`), never as the
+  positional `widgets_values` list. The order of that list depends on
+  front-end rules the catalog does not show (predicting it matched only 2268
+  of 2560 nodes in 168 real workflows, and a miss is a silent wrong value).
+  The front end (1.61.21) restores by name while its setting
+  `Comfy.Workflow.NamedValuesRestore` is on. That is the default, but it is
+  marked experimental: if saved files ever open with every value at its
+  default, look there first.
+- **Seeds are saved as `control_after_generate: fixed`.** Left out, the editor
+  would randomize them.
+- Optional inputs the model left out appear with the editor's defaults.
+- An any-type input (`*`, `COMFY_MATCHTYPE_V3`) must be a connection. The
+  editor has no field for it and would drop a plain value, so the validator
+  rejects one and points to the primitive nodes.
+- Node positions are a simple left-to-right layout by connection depth.
 
-Consequences: subgraphs are flattened, notes are lost, and "randomize" on a
-seed cannot be expressed (every seed is a fixed number).
+`read_workflow` turns an editor-format file back into API format when nothing
+would be lost (no subgraphs, notes, muted or bypassed nodes, all values by
+name), so the model can edit its own files, including after the user changed
+them. Any other file is summarized.
+
+Checked 2026-12-30 in the real editor (headless Chrome, writes blocked):
+15 of the user's workflows, exported to API format, converted and reloaded,
+gave back every value except plain values on any-type inputs in 2 of them
+(now rejected); plus a graph with nested dynamic choices and a 12-item
+growing list. Repeat that comparison after a ComfyUI front-end upgrade.
 
 Newer node inputs: a `COMFY_DYNAMICCOMBO_V3` input takes one of its option
 keys, and that option's own inputs are written `"<input>.<name>"`. A
@@ -133,8 +150,8 @@ the result looks good.
 
 ## Reading saved workflows
 
-Editor-format files are 40-130 KB, far more than the model's context, so
-`read_workflow` returns a summary: per node its type, widget values and
+The user's own editor-format files are 40-130 KB, far more than the model's
+context, so for those `read_workflow` returns a summary: per node its type, widget values and
 incoming connections, subgraph contents included. A node type missing from
 the catalog is marked `NOT AVAILABLE HERE`; without that mark the model
 searched in circles for a custom node an example file used.

@@ -18,6 +18,7 @@ type uiNode struct {
 	Mode    int             `json:"mode"`
 	Inputs  []uiInput       `json:"inputs"`
 	Widgets json.RawMessage `json:"widgets_values"`
+	Named   map[string]any  `json:"widgets_values_named"`
 }
 
 type uiGraph struct {
@@ -49,12 +50,16 @@ func SummarizeWorkflow(body []byte, nodes map[string]*NodeDef) string {
 	if err := json.Unmarshal(body, &wf); err != nil || len(wf.Nodes) == 0 {
 		return "This file is not a workflow this tool can read."
 	}
+	if g, ok := fromEditor(wf, nodes); ok {
+		pretty, _ := json.MarshalIndent(g, "", " ")
+		return "Shown in API format:\n" + string(pretty)
+	}
 	names := map[string]string{}
 	for _, sg := range wf.Definitions.Subgraphs {
 		names[sg.ID] = sg.Name
 	}
 	var b strings.Builder
-	b.WriteString("Editor-format workflow. Widget values are listed in on-screen order without names; node_info gives the input names in the same order (link-only inputs excluded).\n")
+	b.WriteString("Editor-format workflow. Values are given by input name where the file has them; otherwise they are listed in on-screen order without names, and node_info gives the input names in the same order (link-only inputs excluded).\n")
 	writeUIGraph(&b, wf.uiGraph, names, nodes)
 	for _, sg := range wf.Definitions.Subgraphs {
 		fmt.Fprintf(&b, "\nInside subgraph %q:\n", sg.Name)
@@ -113,7 +118,10 @@ func writeUIGraph(b *strings.Builder, g uiGraph, subgraphNames map[string]string
 			b.WriteString(" (bypassed)")
 		}
 		b.WriteString("\n")
-		if len(n.Widgets) > 0 && string(n.Widgets) != "[]" && string(n.Widgets) != "null" {
+		if len(n.Named) > 0 {
+			j, _ := json.Marshal(n.Named)
+			fmt.Fprintf(b, "   values: %s\n", truncate(string(j), 400))
+		} else if len(n.Widgets) > 0 && string(n.Widgets) != "[]" && string(n.Widgets) != "null" {
 			fmt.Fprintf(b, "   values: %s\n", truncate(string(n.Widgets), 300))
 		}
 		var ins []string

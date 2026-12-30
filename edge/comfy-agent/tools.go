@@ -327,7 +327,7 @@ func (t *Tools) saveWorkflow(name string, raw json.RawMessage) string {
 	if errs := ValidateGraph(g, t.comfy.nodes); len(errs) > 0 {
 		return fmt.Sprintf("Not saved. %d problem(s) to fix:\n- %s", len(errs), strings.Join(errs, "\n- "))
 	}
-	content, err := json.MarshalIndent(g, "", "  ")
+	content, err := ToEditor(g, t.comfy.nodes)
 	if err != nil {
 		return "Error: " + err.Error()
 	}
