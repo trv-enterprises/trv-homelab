@@ -2,6 +2,7 @@
 
 A terminal chat that lets a local language model draft ComfyUI workflows.
 Go, standard library only, one executable, no files read or written locally.
+Optionally it can also file a request for a model file; it never downloads one.
 
 ## Why it is built this way
 
@@ -21,7 +22,54 @@ What the model can cause, in full:
 | `save_workflow` | write `workflows/agent/<name>.json` after validation | `POST /userdata/workflows%2Fagent%2F…` |
 
 Deliberately absent: queueing a run (`POST /prompt`), deleting, uploading,
-installing nodes, any shell or local file access, any web access.
+installing nodes, downloading, any shell or local file access, and any web
+access beyond the optional lookup below.
+
+### Optional: model requests (`-publishers`)
+
+Off unless the launcher passes `-publishers a,b,c`. It adds three tools and
+one outside address, `https://huggingface.co`:
+
+| Tool | Effect | Call |
+|---|---|---|
+| `list_repo_files` | names and sizes of the `.safetensors` / `.gguf` files in one repository | `GET huggingface.co/api/models/<repo>/tree/main` |
+| `request_model` | append a record to `agent/model-requests.json` in ComfyUI's user folder | `GET` + `POST /userdata/agent%2Fmodel-requests.json` |
+| `list_model_requests` | read that file back | `GET` of the same |
+
+The helper still downloads nothing. A request is a note for a person; what
+fetches the file is outside this program (in this homelab, the
+`get-new-model` skill: archive first, then copy to the PC).
+
+Rules, all in `models.go` and each with a test:
+
+- The model supplies a repository name and a file path, never an address.
+  Both are checked against strict patterns and the address is built here.
+- The publisher must be on the `-publishers` list.
+- Only `.safetensors` and `.gguf`. The older `.ckpt` / `.pt` / `.pth` /
+  `.bin` formats can run code when loaded; they are not even listed.
+- The file must exist in the repository's own listing, be under
+  `-max-request-gb` (default 80), not already be installed under that name,
+  and not already be waiting. At most 20 requests wait at once.
+- The folder must be one ComfyUI reports as a model folder (`custom_nodes`
+  and `configs` excluded).
+- The model sees file names and sizes only, never the repository's
+  description page, which is free text anyone can write.
+- Pagination follows a `Link` header only when it stays on the same site.
+
+The record carries the size and SHA-256 from Hugging Face, so whoever
+fetches the file can verify it. `reason` and every other field were written
+by a model: whoever acts on a request treats them as data and re-checks
+the repository and file independently.
+
+The same file is how the model learns the outcome. The person handling a
+request sets `status` to `installed` (or `declined`), `installed_as` to the
+name ComfyUI lists the file under, and optionally `note`. A file fetched
+without a request can be added as a new `installed` record for the same
+purpose. The node list is re-read at the start of every user request, so a
+newly installed file's name appears in `node_info` without a restart.
+
+The request file can only be reached through ComfyUI, so ComfyUI must be
+running to read or update it.
 
 Other guards:
 
@@ -105,6 +153,7 @@ go test -race ./...
 GOOS=windows GOARCH=amd64 go build -trimpath -o comfy-agent.exe .
 comfy-agent -model http://<model-host>:<port> [-comfy http://127.0.0.1:8188]
 comfy-agent -model … -ask "one request"     # answer once and exit
+comfy-agent -model … -publishers Comfy-Org,Lightricks   # switch model requests on
 ```
 
 `-model` is any OpenAI-compatible chat endpoint with tool calling

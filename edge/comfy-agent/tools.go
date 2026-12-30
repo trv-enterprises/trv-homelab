@@ -13,6 +13,7 @@ const maxToolOutput = 8000
 // Adding an ability means adding a case here, on purpose.
 type Tools struct {
 	comfy *Comfy
+	hub   *Hub // nil unless model requests were switched on with -publishers
 }
 
 func fn(name, desc string, props map[string]any, required ...string) map[string]any {
@@ -31,6 +32,25 @@ func fn(name, desc string, props map[string]any, required ...string) map[string]
 func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
 
 func (t *Tools) Defs() []map[string]any {
+	defs := t.workflowDefs()
+	if t.hub != nil {
+		defs = append(defs,
+			fn("list_repo_files", "List the model files (.safetensors and .gguf, with sizes) in a Hugging Face repository from an allowed publisher. This does not download anything.",
+				map[string]any{"repo": str("publisher/name, for example Comfy-Org/gemma-4")}, "repo"),
+			fn("request_model", "File a request for the user to fetch one model file. Nothing is downloaded: the user reviews the request and arranges it.",
+				map[string]any{
+					"repo":   str("publisher/name"),
+					"file":   str("File path exactly as list_repo_files showed it"),
+					"folder": str("ComfyUI model folder the file belongs in, for example diffusion_models, loras, vae, text_encoders"),
+					"reason": str("One sentence for the user: what the file is and why it is needed"),
+				}, "repo", "file", "folder", "reason"),
+			fn("list_model_requests", "Show the model requests on file: which are waiting, and which files have been installed, in which folder and under what name.", map[string]any{}),
+		)
+	}
+	return defs
+}
+
+func (t *Tools) workflowDefs() []map[string]any {
 	return []map[string]any{
 		fn("search_nodes", "Find ComfyUI node types by keyword. Matches the name, title, category and description. Returns up to 40 matches. With an empty query, lists the categories.",
 			map[string]any{"query": str("One or more words, for example: load image, ksampler, ltx, save video")}, "query"),
@@ -83,6 +103,18 @@ func (t *Tools) Call(name, rawArgs string) string {
 		out = SummarizeWorkflow(body, t.comfy.nodes)
 	case "save_workflow":
 		return t.saveWorkflow(text("name"), args["workflow"])
+	case "list_repo_files", "request_model", "list_model_requests":
+		if t.hub == nil {
+			return "Error: model requests are not switched on."
+		}
+		switch name {
+		case "list_repo_files":
+			out = t.listRepoFiles(text("repo"))
+		case "request_model":
+			return t.requestModel(text("repo"), text("file"), text("folder"), text("reason"))
+		default:
+			out = t.listModelRequests()
+		}
 	default:
 		return fmt.Sprintf("Error: there is no tool named %q.", name)
 	}
