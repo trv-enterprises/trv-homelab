@@ -103,8 +103,8 @@ The model writes ComfyUI's **API format** (`{"1": {"class_type": …,
 - The editor opens an API-format file through **Workflow > Open (Ctrl+O)**
   or drag-and-drop onto the canvas, building the layout itself. Reading the
   1.61 front-end code, the workflow *sidebar* passes the file straight to
-  the editor-format loader, so clicking an API-format file there is not
-  expected to work (not tested in a browser as of 2026-12-29).
+  the editor-format loader, so clicking an API-format file there fails with
+  an error (confirmed in a browser 2026-12-30).
 
 Consequences: subgraphs are flattened, notes are lost, and "randomize" on a
 seed cannot be expressed (every seed is a fixed number).
