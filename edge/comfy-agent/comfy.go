@@ -32,6 +32,7 @@ type Comfy struct {
 	base  string
 	hc    *http.Client
 	nodes map[string]*NodeDef
+	tpls  []template // read once: the library changes only with ComfyUI itself
 }
 
 // InputSpec is one input of a node type, as /object_info describes it.

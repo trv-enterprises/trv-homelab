@@ -19,6 +19,8 @@ What the model can cause, in full:
 | `search_nodes`, `node_info` | read the node catalog (loaded once at start) | `GET /object_info` |
 | `list_workflows` | list saved workflow paths | `GET /userdata?dir=workflows` |
 | `read_workflow` | read one file under `workflows/` | `GET /userdata/workflows%2F…` |
+| `search_templates` | search the example workflows ComfyUI ships | `GET /templates/index.json` |
+| `read_template` | summary of one, with which model files are installed | `GET /templates/<name>.json`, `GET /models/<folder>` |
 | `get_memory` | read its notes file | `GET /userdata/agent%2Fmemory.md` |
 | `save_memory` | replace that file, keeping one previous version | `POST` of the same and of `agent%2Fmemory.previous.md` |
 | `save_workflow` | write `workflows/agent/<name>.json` after validation | `POST /userdata/workflows%2Fagent%2F…` |
@@ -97,6 +99,17 @@ Other guards:
 A workflow can only chain installed node types, so a custom node that runs
 code or fetches URLs widens what a saved workflow can do when the user runs
 it. Re-read the tool list against the catalog after installing any.
+
+## Built-in templates
+
+ComfyUI serves its own library of official examples, so the model can work
+from current ones instead of its training, with no web access. Entries
+that need a paid online service are left out: the index marks them
+`openSource: false` (local ones say `true`, or nothing for older entries).
+Compared with the nodes actually used, on 2026-12-30 (package 0.11.135, 754
+entries): all 280 entries kept use only local nodes, so the flag is
+reliable; `read_template` still refuses one that contains an `api_node`. The
+library changes with ComfyUI updates.
 
 ## Memory
 
@@ -188,7 +201,8 @@ searched in circles for a custom node an example file used.
 
 History is kept under about 60,000 characters by emptying the oldest tool
 results (JSON runs near 3 characters per token; the server here has a
-32,768-token context). Each tool result is capped at 8,000 characters.
+32,768-token context). Each tool result is capped at 8,000 characters
+(16,000 for a workflow or template that is being read).
 Apart from the memory file, nothing is stored between runs.
 
 ## Build and run

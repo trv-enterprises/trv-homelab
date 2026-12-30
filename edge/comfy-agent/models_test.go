@@ -177,14 +177,14 @@ func TestNextPageStaysOnTheSameSite(t *testing.T) {
 
 func TestRequestToolsAreOffByDefault(t *testing.T) {
 	tools := &Tools{comfy: &Comfy{}}
-	if n := len(tools.Defs()); n != 7 {
-		t.Errorf("want the 5 workflow and 2 memory tools only, got %d", n)
+	if n := len(tools.Defs()); n != 9 {
+		t.Errorf("want the 7 workflow and 2 memory tools only, got %d", n)
 	}
 	if out := tools.Call("request_model", `{"repo":"a/b","file":"x.gguf","folder":"vae","reason":"r"}`); !strings.Contains(out, "not switched on") {
 		t.Errorf("got: %s", out)
 	}
 	tools.hub = &Hub{}
-	if n := len(tools.Defs()); n != 11 {
-		t.Errorf("want 11 tools with requests on, got %d", n)
+	if n := len(tools.Defs()); n != 13 {
+		t.Errorf("want 13 tools with requests on, got %d", n)
 	}
 }

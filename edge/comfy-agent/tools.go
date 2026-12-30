@@ -7,7 +7,10 @@ import (
 	"strings"
 )
 
-const maxToolOutput = 8000
+const (
+	maxToolOutput = 8000
+	maxWorkflow   = 16000 // reading a whole workflow is worth more room
+)
 
 // Tools is the complete list of things the model can cause to happen.
 // Adding an ability means adding a case here, on purpose.
@@ -68,6 +71,10 @@ func (t *Tools) workflowDefs() []map[string]any {
 		fn("list_workflows", "List the saved workflows, as paths relative to the workflows folder.", map[string]any{}),
 		fn("read_workflow", "Read one saved workflow as a summary of its nodes, values and connections.",
 			map[string]any{"path": str("A path from list_workflows, for example: agent/my flow.json")}, "path"),
+		fn("search_templates", "Search ComfyUI's built-in library of official example workflows, by model name or task. Only examples that run locally are listed. With an empty query, lists the categories.",
+			map[string]any{"query": str("One or more words, for example: qwen image 2.1, ltx image to video, controlnet")}, "query"),
+		fn("read_template", "Read one built-in example: the model files it needs, whether each is installed, and its nodes, values and connections.",
+			map[string]any{"name": str("Exact template name from search_templates")}, "name"),
 		fn("save_workflow", "Check a workflow and, if it has no errors, save it as workflows/agent/<name>.json. Returns the list of errors to fix otherwise. Saving again under the same name replaces the earlier file.",
 			map[string]any{
 				"name":     str("File name without extension: letters, digits, spaces, _ and - only"),
@@ -110,6 +117,10 @@ func (t *Tools) Call(name, rawArgs string) string {
 			return "Error: " + err.Error()
 		}
 		out = SummarizeWorkflow(body, t.comfy.nodes)
+	case "search_templates":
+		out = t.searchTemplates(text("query"))
+	case "read_template":
+		out = t.readTemplate(text("name"))
 	case "save_workflow":
 		return t.saveWorkflow(text("name"), args["workflow"])
 	case "get_memory":
@@ -136,8 +147,12 @@ func (t *Tools) Call(name, rawArgs string) string {
 	default:
 		return fmt.Sprintf("Error: there is no tool named %q.", name)
 	}
-	if len(out) > maxToolOutput {
-		out = out[:maxToolOutput] + "\n[cut off here: the result was too long]"
+	limit := maxToolOutput
+	if name == "read_workflow" || name == "read_template" {
+		limit = maxWorkflow
+	}
+	if len(out) > limit {
+		out = out[:limit] + "\n[cut off here: the result was too long]"
 	}
 	return out
 }
