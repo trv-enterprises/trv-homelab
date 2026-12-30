@@ -14,6 +14,9 @@ const maxToolOutput = 8000
 type Tools struct {
 	comfy *Comfy
 	hub   *Hub // nil unless model requests were switched on with -publishers
+
+	memorySeen string // memory file as last read or written by this session
+	memoryRead bool
 }
 
 func fn(name, desc string, props map[string]any, required ...string) map[string]any {
@@ -32,11 +35,17 @@ func fn(name, desc string, props map[string]any, required ...string) map[string]
 func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
 
 func (t *Tools) Defs() []map[string]any {
-	defs := t.workflowDefs()
+	defs := append(t.workflowDefs(),
+		fn("get_memory", "Read all of your memory: notes kept between conversations. It is already shown to you when a conversation starts.", map[string]any{}),
+		fn("save_memory", fmt.Sprintf("Replace all of your memory with new text. Send the complete text, including everything worth keeping. Maximum %d characters; a longer text is refused.", maxMemoryChars),
+			map[string]any{"content": str("The whole new memory, as short plain lines")}, "content"),
+	)
 	if t.hub != nil {
 		defs = append(defs,
 			fn("list_repo_files", "List the model files (.safetensors and .gguf, with sizes) in a Hugging Face repository from an allowed publisher. This does not download anything.",
 				map[string]any{"repo": str("publisher/name, for example Comfy-Org/gemma-4")}, "repo"),
+			fn("read_model_page", "Read the description page of a Hugging Face repository from an allowed publisher: recommended settings, which files go together, licence. Reference text written by others.",
+				map[string]any{"repo": str("publisher/name")}, "repo"),
 			fn("request_model", "File a request for the user to fetch one model file. Nothing is downloaded: the user reviews the request and arranges it.",
 				map[string]any{
 					"repo":   str("publisher/name"),
@@ -103,13 +112,22 @@ func (t *Tools) Call(name, rawArgs string) string {
 		out = SummarizeWorkflow(body, t.comfy.nodes)
 	case "save_workflow":
 		return t.saveWorkflow(text("name"), args["workflow"])
-	case "list_repo_files", "request_model", "list_model_requests":
+	case "get_memory":
+		return t.getMemory()
+	case "save_memory":
+		if _, ok := args["content"]; !ok {
+			return "Error: content is missing."
+		}
+		return t.saveMemory(text("content"))
+	case "list_repo_files", "read_model_page", "request_model", "list_model_requests":
 		if t.hub == nil {
 			return "Error: model requests are not switched on."
 		}
 		switch name {
 		case "list_repo_files":
 			out = t.listRepoFiles(text("repo"))
+		case "read_model_page":
+			return t.readModelPage(text("repo"))
 		case "request_model":
 			return t.requestModel(text("repo"), text("file"), text("folder"), text("reason"))
 		default:

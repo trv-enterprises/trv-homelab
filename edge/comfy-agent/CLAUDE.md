@@ -19,6 +19,8 @@ What the model can cause, in full:
 | `search_nodes`, `node_info` | read the node catalog (loaded once at start) | `GET /object_info` |
 | `list_workflows` | list saved workflow paths | `GET /userdata?dir=workflows` |
 | `read_workflow` | read one file under `workflows/` | `GET /userdata/workflows%2F…` |
+| `get_memory` | read its notes file | `GET /userdata/agent%2Fmemory.md` |
+| `save_memory` | replace that file, keeping one previous version | `POST` of the same and of `agent%2Fmemory.previous.md` |
 | `save_workflow` | write `workflows/agent/<name>.json` after validation | `POST /userdata/workflows%2Fagent%2F…` |
 
 Deliberately absent: queueing a run (`POST /prompt`), deleting, uploading,
@@ -27,12 +29,13 @@ access beyond the optional lookup below.
 
 ### Optional: model requests (`-publishers`)
 
-Off unless the launcher passes `-publishers a,b,c`. It adds three tools and
+Off unless the launcher passes `-publishers a,b,c`. It adds four tools and
 one outside address, `https://huggingface.co`:
 
 | Tool | Effect | Call |
 |---|---|---|
 | `list_repo_files` | names and sizes of the `.safetensors` / `.gguf` files in one repository | `GET huggingface.co/api/models/<repo>/tree/main` |
+| `read_model_page` | the repository's description page as text, cut at 7,000 characters | `GET huggingface.co/<repo>/raw/main/README.md` |
 | `request_model` | append a record to `agent/model-requests.json` in ComfyUI's user folder | `GET` + `POST /userdata/agent%2Fmodel-requests.json` |
 | `list_model_requests` | read that file back | `GET` of the same |
 
@@ -52,8 +55,14 @@ Rules, all in `models.go` and each with a test:
   and not already be waiting. At most 20 requests wait at once.
 - The folder must be one ComfyUI reports as a model folder (`custom_nodes`
   and `configs` excluded).
-- The model sees file names and sizes only, never the repository's
-  description page, which is free text anyone can write.
+- The description page (since 2026-12-30) is text written by others, so it
+  comes labelled as reference and only from the listed publishers. That
+  label is guidance to the model, not a barrier: what bounds a misleading
+  page is that the tools cannot run, download or delete anything.
+- Every web call is a `GET` with fixed headers and no body. That alone does
+  not stop data leaving, because an address can carry data; the pattern and
+  publisher checks on the repository name are what limit that. Keep it so:
+  no tool may take an address from the model.
 - Pagination follows a `Link` header only when it stays on the same site.
 
 The record carries the size and SHA-256 from Hugging Face, so whoever
@@ -88,6 +97,25 @@ Other guards:
 A workflow can only chain installed node types, so a custom node that runs
 code or fetches URLs widens what a saved workflow can do when the user runs
 it. Re-read the tool list against the catalog after installing any.
+
+## Memory
+
+One text file, `agent/memory.md` in ComfyUI's user folder (so it is private
+wherever that folder is, and needs ComfyUI running). The model reads all of
+it and replaces all of it; the program (`memory.go`) enforces the rest:
+
+- At most 4,000 characters. A longer save changes nothing and returns
+  `size exceeded: <n> characters, maximum 4000`.
+- It is added to the system prompt when a conversation starts and at `/new`,
+  so the model does not have to remember to look.
+- A save is refused if the file changed since this session read it (two
+  sessions can be open); the refusal carries the current text.
+- The version before the last save is kept in `agent/memory.previous.md`.
+- Every save prints the lines added and removed; `/memory` prints the file.
+
+Memory makes a mistake or a misleading web page last beyond one chat. The
+prompt says to store only what the user stated or confirmed, but that is not
+enforceable, which is why each change is shown.
 
 ## Workflow format
 
@@ -161,7 +189,7 @@ searched in circles for a custom node an example file used.
 History is kept under about 60,000 characters by emptying the oldest tool
 results (JSON runs near 3 characters per token; the server here has a
 32,768-token context). Each tool result is capped at 8,000 characters.
-Nothing is stored between runs.
+Apart from the memory file, nothing is stored between runs.
 
 ## Build and run
 
@@ -174,7 +202,7 @@ comfy-agent -model … -publishers Comfy-Org,Lightricks   # switch model request
 ```
 
 `-model` is any OpenAI-compatible chat endpoint with tool calling
-(llama-server). In the chat, `/new` starts over and `/quit` exits.
+(llama-server). In the chat, `/new` starts over, `/memory` shows the memory file and `/quit` exits.
 
 Everything the user types, and the node catalog, saved workflow summaries
 and input file names the tools return, is sent to the model server.
