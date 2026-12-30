@@ -11,6 +11,10 @@ for everything that can act.
   VM's autostart agent it is per-user, so it runs only while that user is
   logged in. `KeepAlive` restarts it; unload with
   `launchctl bootout gui/<uid>/local.llama-server` before swapping models.
+  A second model runs as a second copy of the plist with its own label,
+  model paths, port and log file. The guest firewall admits only the model
+  port from `agents.yaml`, so the VM cannot reach the second server; reach
+  it from another machine through an SSH local forward.
 - `verify.sh` -- isolation check. Run it on the Mac after any change to the
   definition and after a Lima upgrade. Pass the deployment's LAN and tailnet
   addresses as `label=host:port` arguments; they must all come back blocked.
