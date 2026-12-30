@@ -13,8 +13,12 @@ for everything that can act.
   `launchctl bootout gui/<uid>/local.llama-server` before swapping models.
   A second model runs as a second copy of the plist with its own label,
   model paths, port and log file. The guest firewall admits only the model
-  port from `agents.yaml`, so the VM cannot reach the second server; reach
-  it from another machine through an SSH local forward.
+  port from `agents.yaml`, so the VM cannot reach the second server. To
+  reach a server from another machine, keep it bound to `127.0.0.1` and
+  either use an SSH local forward or let Tailscale forward a tailnet port
+  to it (`tailscale serve --bg --tcp <port> tcp://localhost:<port>`). The
+  second keeps the port off the LAN and leaves who may connect to the
+  tailnet policy; the server itself has no login.
 - `verify.sh` -- isolation check. Run it on the Mac after any change to the
   definition and after a Lima upgrade. Pass the deployment's LAN and tailnet
   addresses as `label=host:port` arguments; they must all come back blocked.
