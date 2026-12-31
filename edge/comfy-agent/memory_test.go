@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,21 @@ func memoryFakes(t *testing.T) (*Comfy, map[string]string) {
 	files := map[string]string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/userdata/")
+		if r.URL.Path == "/userdata" {
+			list := []map[string]any{}
+			for f, body := range files {
+				if rest, ok := strings.CutPrefix(f, r.URL.Query().Get("dir")+"/"); ok {
+					list = append(list, map[string]any{"path": rest, "size": len(body), "modified": 1})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(list)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			delete(files, name)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.Method == http.MethodPost {
 			b, _ := io.ReadAll(r.Body)
 			files[name] = string(b)

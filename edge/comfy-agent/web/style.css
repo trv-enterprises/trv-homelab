@@ -64,6 +64,14 @@ dialog { width: min(680px, calc(100vw - 32px)); border: 1px solid var(--line); b
 dialog h2 { font-size: 1rem; margin: 0 0 8px; }
 dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
+#chatsList { list-style: none; margin: 0 0 12px; padding: 0; max-height: 60dvh; overflow-y: auto; }
+#chatsList li { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 4px 2px; }
+#chatsList .open { flex: 1; min-width: 0; text-align: left; border-color: transparent; }
+#chatsList .open:hover { border-color: var(--line); }
+#chatsList span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chatsList small { color: var(--quiet); }
+#chatsList .delete { color: var(--quiet); }
+#chatsList .sure { color: var(--alert); border-color: var(--alert); }
 @media (max-width: 480px) {
   header { gap: 6px; }
   header button, header a { padding-inline: 8px; font-size: .84rem; }

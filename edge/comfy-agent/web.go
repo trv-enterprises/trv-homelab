@@ -29,17 +29,14 @@ const (
 	pollWindow = 25 * time.Second
 )
 
-type event struct {
-	Kind string `json:"kind"`
-	Text string `json:"text"`
-}
-
 type webChat struct {
 	s     *session
 	hosts []string
+	chats *chatList
 
 	mu      sync.Mutex
-	epoch   int64 // changes with every new conversation
+	epoch   int64  // changes whenever another conversation is shown
+	current string // id of the conversation on screen
 	events  []event
 	busy    bool
 	cancel  context.CancelFunc
@@ -47,7 +44,7 @@ type webChat struct {
 }
 
 func newWebChat(s *session, hosts []string) *webChat {
-	c := &webChat{s: s, hosts: hosts, epoch: time.Now().UnixMilli(), changed: make(chan struct{})}
+	c := &webChat{s: s, hosts: hosts, chats: &chatList{comfy: s.tools.comfy}, epoch: time.Now().UnixMilli(), changed: make(chan struct{})}
 	s.show = c.add
 	return c
 }
@@ -84,7 +81,7 @@ func (c *webChat) end() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.cancel()
-	c.busy, c.cancel = false, nil
+	c.busy, c.cancel, c.current = false, nil, c.s.chatID
 	c.notify()
 }
 
@@ -141,15 +138,46 @@ func (c *webChat) handler() http.Handler {
 	})
 	mux.HandleFunc("POST /send", c.send)
 	mux.HandleFunc("POST /new", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.begin(); !ok {
-			http.Error(w, "A request is still running. Stop it first.", http.StatusConflict)
+		c.swap(w, func() error { c.s.reset(); return nil })
+	})
+	mux.HandleFunc("GET /chats", func(w http.ResponseWriter, r *http.Request) {
+		list, err := c.chats.all()
+		if err != nil {
+			http.Error(w, "Could not list the chats: "+err.Error(), http.StatusBadGateway)
 			return
 		}
 		c.mu.Lock()
-		c.events, c.epoch = nil, max(c.epoch+1, time.Now().UnixMilli())
+		current := c.current
 		c.mu.Unlock()
-		c.s.reset()
-		c.end()
+		reply(w, map[string]any{"chats": list, "current": current})
+	})
+	mux.HandleFunc("POST /open", func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := chatID(w, r); ok {
+			c.swap(w, func() error { return c.s.open(id) })
+		}
+	})
+	mux.HandleFunc("POST /delete", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := chatID(w, r)
+		if !ok {
+			return
+		}
+		c.mu.Lock()
+		current := c.current
+		c.mu.Unlock()
+		if id == current {
+			c.swap(w, func() error {
+				if err := c.s.tools.comfy.deleteChat(id); err != nil {
+					return err
+				}
+				c.s.reset()
+				return nil
+			})
+			return
+		}
+		if err := c.s.tools.comfy.deleteChat(id); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
 		reply(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, r *http.Request) {
@@ -161,6 +189,36 @@ func (c *webChat) handler() http.Handler {
 		reply(w, map[string]bool{"ok": true})
 	})
 	return c.guard(mux)
+}
+
+func chatID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in) != nil || !chatIDRE.MatchString(in.ID) {
+		http.Error(w, "That is not a saved chat.", http.StatusBadRequest)
+		return "", false
+	}
+	return in.ID, true
+}
+
+// swap replaces the conversation on screen with whatever change leaves in
+// the session. On an error the conversation stays as it was.
+func (c *webChat) swap(w http.ResponseWriter, change func() error) {
+	if _, ok := c.begin(); !ok {
+		http.Error(w, "A request is still running. Stop it first.", http.StatusConflict)
+		return
+	}
+	defer c.end()
+	if err := change(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	c.mu.Lock()
+	c.events = append([]event{}, c.s.log...)
+	c.epoch = max(c.epoch+1, time.Now().UnixMilli())
+	c.mu.Unlock()
+	reply(w, map[string]bool{"ok": true})
 }
 
 func (c *webChat) send(w http.ResponseWriter, r *http.Request) {

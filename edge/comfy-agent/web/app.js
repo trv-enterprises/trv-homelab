@@ -135,6 +135,41 @@ $('memory').addEventListener('click', async () => {
   } catch { $('dialogText').textContent = 'Not connected to the helper.' }
   $('dialog').showModal()
 })
+function when(iso) {
+  const d = new Date(iso)
+  return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+async function listChats() {
+  const list = $('chatsList'), note = $('chatsNote')
+  const say = s => { note.textContent = s; note.hidden = !s }
+  let d
+  try {
+    const r = await fetch('chats')
+    if (!r.ok) throw new Error(await r.text())
+    d = await r.json()
+  } catch (e) { list.replaceChildren(); say(e.message || 'Not connected to the helper.'); return }
+  say(d.chats.length ? '' : 'No saved chats yet. A chat is saved after the first answer.')
+  list.replaceChildren(...d.chats.map(c => {
+    const li = el('li'), open = el('button', 'open'), del = el('button', 'delete', 'Delete')
+    open.type = del.type = 'button'
+    open.append(el('span', '', c.title || '(no title)'), el('small', '', when(c.updated) + (c.id === d.current ? ' · on screen now' : '')))
+    open.addEventListener('click', async () => {
+      if (c.id === d.current || await post('open', { id: c.id })) { $('chatsDialog').close(); log.scrollTop = log.scrollHeight } else say(notice)
+    })
+    del.setAttribute('aria-label', 'Delete chat: ' + c.title)
+    del.addEventListener('click', async () => {
+      if (!del.classList.contains('sure')) {
+        del.classList.add('sure'); del.textContent = 'Really delete?'
+        setTimeout(() => { del.classList.remove('sure'); del.textContent = 'Delete' }, 4000)
+      } else if (await post('delete', { id: c.id })) listChats()
+      else say(notice)
+    })
+    li.append(open, del)
+    return li
+  }))
+}
+$('chats').addEventListener('click', () => { $('chatsDialog').showModal(); listChats() })
+$('chatsClose').addEventListener('click', () => $('chatsDialog').close())
 $('close').addEventListener('click', () => $('dialog').close())
 $('comfy').href = `http://${location.hostname}:8188`
 paint()

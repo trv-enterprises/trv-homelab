@@ -204,7 +204,7 @@ History is kept under about 60,000 characters by emptying the oldest tool
 results (JSON runs near 3 characters per token; the server here has a
 32,768-token context). Each tool result is capped at 8,000 characters
 (16,000 for a workflow or template that is being read).
-Apart from the memory file, nothing is stored between runs.
+Saved chats and the memory file are the only things stored between runs.
 
 ## Chat page (`-listen`)
 
@@ -224,6 +224,22 @@ new ability.
   A new name or address for the page has to be added to `-hosts`.
 - The model's text is placed as text, never as HTML, and the page's policy
   allows no outside content. The page stores nothing in the browser.
+
+## Saved chats
+
+The model server keeps no conversations (llama-server has no such store; its
+own chat page keeps them in the browser), and every request carries the
+whole history. So this program saves them (`chats.go`): one file per chat,
+`agent/chats/<id>.json` in ComfyUI's user folder, after every answer, from the
+page and the terminal alike (not `-ask`). The page's **Chats** button lists,
+opens and deletes them.
+
+- Opening a chat continues it, with the current instructions and memory in
+  front; the instructions are not stored.
+- If another session wrote to the same chat meanwhile, the save goes to a new
+  file instead of overwriting it.
+- The model has no tool that reaches them, and a test holds that.
+- Nothing is removed automatically.
 
 ## Build and run
 

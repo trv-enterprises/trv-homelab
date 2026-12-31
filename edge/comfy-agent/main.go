@@ -60,6 +60,11 @@ type session struct {
 	// show reports progress to whoever is watching. Kinds: thinking (a model
 	// call starts), thought (it ended), answer, tool, result, notice.
 	show func(kind, text string)
+
+	keep    bool // save the conversation after every answer
+	chatID  string
+	savedAt string // time stamp of the saved copy this session last wrote or read
+	log     []event
 }
 
 // showInTerminal is the show function of the terminal chat.
@@ -79,9 +84,10 @@ func showInTerminal(kind, text string) {
 }
 
 func (s *session) reset() {
+	s.chatID, s.savedAt, s.log = newChatID(), "", nil
 	prompt := s.prompt
 	if text, err := s.tools.LoadMemory(); err != nil {
-		s.show("notice", "Could not read the memory file; continuing without it: "+err.Error())
+		s.say("notice", "Could not read the memory file; continuing without it: "+err.Error())
 	} else {
 		prompt += "\n\n" + memoryText(text)
 	}
@@ -117,28 +123,30 @@ func (s *session) turn(ctx context.Context, user string) {
 	// node list (which carries the file names) is read again. If ComfyUI
 	// does not answer, the earlier list stays in use.
 	if err := s.tools.comfy.LoadCatalog(); err != nil {
-		s.show("notice", "Could not refresh ComfyUI's node list; using the earlier one.")
+		s.say("notice", "Could not refresh ComfyUI's node list; using the earlier one.")
 	}
+	s.log = append(s.log, event{"user", user})
 	s.history = append(s.history, Message{Role: "user", Content: user})
+	defer s.save()
 	defs := s.tools.Defs()
 	seen := map[string]int{}
 	for step := 0; step < s.maxSteps; step++ {
 		s.prune()
 		start := time.Now()
-		s.show("thinking", "")
+		s.say("thinking", "")
 		reply, err := s.llm.Chat(ctx, s.history, defs)
-		s.show("thought", fmt.Sprintf("%.0f s", time.Since(start).Seconds()))
+		s.say("thought", fmt.Sprintf("%.0f s", time.Since(start).Seconds()))
 		if ctx.Err() != nil {
-			s.show("notice", "Stopped.")
+			s.say("notice", "Stopped.")
 			return
 		}
 		if err != nil {
-			s.show("notice", "Could not reach the model: "+err.Error()+"\nStart a new chat if this keeps happening.")
+			s.say("notice", "Could not reach the model: "+err.Error()+"\nStart a new chat if this keeps happening.")
 			return
 		}
 		s.history = append(s.history, reply)
 		if text := strings.TrimSpace(reply.Content); text != "" {
-			s.show("answer", text)
+			s.say("answer", text)
 		}
 		if len(reply.ToolCalls) == 0 {
 			return
@@ -149,7 +157,7 @@ func (s *session) turn(ctx context.Context, user string) {
 				s.history = append(s.history, Message{Role: "tool", ToolCallID: call.ID, Content: "Not done: the user stopped this."})
 				continue
 			}
-			s.show("tool", call.Function.Name+" "+truncate(strings.Join(strings.Fields(call.Function.Arguments), " "), 100))
+			s.say("tool", call.Function.Name+" "+truncate(strings.Join(strings.Fields(call.Function.Arguments), " "), 100))
 			// A lookup repeated word for word cannot return anything new;
 			// saying so stops a model that is going in circles.
 			sig := call.Function.Name + " " + call.Function.Arguments
@@ -165,12 +173,12 @@ func (s *session) turn(ctx context.Context, user string) {
 				if call.Function.Name == "save_memory" {
 					limit = 2*maxMemoryChars + 200 // every change to memory is shown whole
 				}
-				s.show("result", truncate(result, limit))
+				s.say("result", truncate(result, limit))
 			}
 			s.history = append(s.history, Message{Role: "tool", ToolCallID: call.ID, Content: result})
 		}
 	}
-	s.show("notice", fmt.Sprintf("Stopped after %d steps without a final answer. Say \"continue\" to let it go on, or start a new chat.", s.maxSteps))
+	s.say("notice", fmt.Sprintf("Stopped after %d steps without a final answer. Say \"continue\" to let it go on, or start a new chat.", s.maxSteps))
 }
 
 func main() {
@@ -222,6 +230,7 @@ func main() {
 		maxSteps: *maxSteps,
 		prompt:   prompt,
 		show:     showInTerminal,
+		keep:     *ask == "",
 	}
 	if *listen != "" {
 		serve(s, *listen, *hosts)
