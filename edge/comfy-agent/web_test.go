@@ -145,3 +145,43 @@ func TestWebRefusesOtherSites(t *testing.T) {
 		t.Errorf("a refused request still reached the chat: %v", p.Events)
 	}
 }
+
+func TestAboutNamesThisCopyAndItsComfyUI(t *testing.T) {
+	c := newWebChat(&session{tools: &Tools{comfy: &Comfy{base: "http://127.0.0.1:8190"}}}, []string{"127.0.0.1"})
+	c.name = "no vault"
+	srv := httptest.NewServer(c.handler())
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/about")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got["name"] != "no vault" || got["comfyPort"] != "8190" {
+		t.Errorf("about = %v", got)
+	}
+	for base, want := range map[string]string{"http://pc": "80", "https://pc": "443", "http://pc:8188": "8188"} {
+		if p := portOf(base); p != want {
+			t.Errorf("portOf(%q) = %q, want %q", base, p, want)
+		}
+	}
+}
+
+func TestNewComfyUIHasNoWorkflowsYet(t *testing.T) {
+	status := http.StatusNotFound
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Directory not found", status)
+	}))
+	defer srv.Close()
+	c := &Comfy{base: srv.URL, hc: srv.Client()}
+	if list, err := c.ListWorkflows(); err != nil || len(list) != 0 {
+		t.Errorf("missing folder: %v, %v", list, err)
+	}
+	status = http.StatusInternalServerError
+	if _, err := c.ListWorkflows(); err == nil {
+		t.Error("a server error must not look like an empty list")
+	}
+}

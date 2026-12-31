@@ -171,6 +171,17 @@ async function listChats() {
 $('chats').addEventListener('click', () => { $('chatsDialog').showModal(); listChats() })
 $('chatsClose').addEventListener('click', () => $('chatsDialog').close())
 $('close').addEventListener('click', () => $('dialog').close())
-$('comfy').href = `http://${location.hostname}:8188`
+// Several helpers can run side by side, each with its own ComfyUI. Until the
+// server has said which one this is, the link stays dead rather than wrong.
+async function about() {
+  try {
+    const r = await fetch('about')
+    if (!r.ok) throw new Error()
+    const d = await r.json()
+    $('comfy').href = `http://${location.hostname}:${d.comfyPort}`
+    if (d.name) { $('title').textContent = `Helper: ${d.name}`; document.title = `ComfyUI helper: ${d.name}` }
+  } catch { setTimeout(about, 3000) }
+}
+about()
 paint()
 listen()

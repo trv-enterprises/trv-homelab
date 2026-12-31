@@ -234,6 +234,7 @@ func main() {
 	ask := flag.String("ask", "", "answer this one request and exit, instead of starting a chat")
 	listen := flag.String("listen", "", "serve the chat as a web page on this address, for example 127.0.0.1:8189, instead of in the terminal")
 	hosts := flag.String("hosts", "", "comma-separated names, besides localhost, under which browsers may open the page")
+	name := flag.String("name", "", "short name for this copy of the helper, shown in the page header, for when several run side by side")
 	flag.Parse()
 	if *modelURL == "" {
 		fmt.Fprintln(os.Stderr, "-model is required")
@@ -277,7 +278,7 @@ func main() {
 		keep:     *ask == "",
 	}
 	if *listen != "" {
-		serve(s, *listen, *hosts)
+		serve(s, *listen, *hosts, *name)
 	}
 	s.reset()
 

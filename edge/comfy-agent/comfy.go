@@ -89,11 +89,16 @@ func (c *Comfy) get(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: ComfyUI answered %s for %s", errNotFound, resp.Status, path)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("ComfyUI answered %s for %s", resp.Status, path)
 	}
 	return body, nil
 }
+
+var errNotFound = errors.New("not found")
 
 // LoadCatalog reads every node type ComfyUI offers.
 func (c *Comfy) LoadCatalog() error {
@@ -211,6 +216,9 @@ func parseSpec(raw json.RawMessage) InputSpec {
 // ListWorkflows returns the saved workflow paths, relative to workflows/.
 func (c *Comfy) ListWorkflows() ([]string, error) {
 	body, err := c.get("/userdata?dir=workflows&recurse=true&split=false", 4<<20)
+	if errors.Is(err, errNotFound) {
+		return nil, nil // a new ComfyUI has no workflows folder until the first save
+	}
 	if err != nil {
 		return nil, err
 	}

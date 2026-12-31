@@ -244,6 +244,10 @@ new ability.
   localhost), and posts only from the page's own origin as JSON. Without that,
   any web site open in a browser on an allowed machine could use the page.
   A new name or address for the page has to be added to `-hosts`.
+- **Several copies can run side by side**, each with its own `-comfy` and
+  `-listen` port. Chats, memory and requests live in that ComfyUI's user
+  folder, so the pairing decides where they are written. `-name` puts a label
+  in the page header, and the page's ComfyUI link follows `-comfy` (`/about`).
 - The model's text is placed as text, never as HTML, and the page's policy
   allows no outside content. The page stores nothing in the browser.
 
@@ -270,7 +274,7 @@ go test -race ./...
 GOOS=windows GOARCH=amd64 go build -trimpath -o comfy-agent.exe .
 comfy-agent -model http://<model-host>:<port> [-comfy http://127.0.0.1:8188]
 comfy-agent -model … -ask "one request"     # answer once and exit
-comfy-agent -model … -listen 127.0.0.1:8189 -hosts mypc   # chat page
+comfy-agent -model … -listen 127.0.0.1:8189 -hosts mypc -name main   # chat page
 comfy-agent -model … -publishers Comfy-Org,Lightricks   # switch model requests on
 ```
 

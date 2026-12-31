@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ const (
 type webChat struct {
 	s     *session
 	hosts []string
+	name  string // which copy of the helper this is, shown in the page header
 	chats *chatList
 
 	mu      sync.Mutex
@@ -136,6 +138,9 @@ func (c *webChat) handler() http.Handler {
 		}
 		reply(w, map[string]string{"text": memoryText(text)})
 	})
+	mux.HandleFunc("GET /about", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]string{"name": c.name, "comfyPort": portOf(c.s.tools.comfy.base)})
+	})
 	mux.HandleFunc("POST /send", c.send)
 	mux.HandleFunc("POST /new", func(w http.ResponseWriter, r *http.Request) {
 		c.swap(w, func() error { c.s.reset(); return nil })
@@ -189,6 +194,21 @@ func (c *webChat) handler() http.Handler {
 		reply(w, map[string]bool{"ok": true})
 	})
 	return c.guard(mux)
+}
+
+// portOf gives the port of an address checkBase has accepted.
+func portOf(base string) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
 }
 
 func chatID(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -287,7 +307,7 @@ func reply(w http.ResponseWriter, v any) {
 }
 
 // serve runs the page until the program is closed.
-func serve(s *session, addr, hosts string) {
+func serve(s *session, addr, hosts, name string) {
 	names := []string{"localhost", "127.0.0.1"}
 	for _, h := range strings.Split(hosts, ",") {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
@@ -300,6 +320,7 @@ func serve(s *session, addr, hosts string) {
 		os.Exit(1)
 	}
 	c := newWebChat(s, names)
+	c.name = name
 	s.reset()
 	fmt.Printf("The chat page is at http://%s (names it answers to: %s).\nClosing this window stops it.\n", ln.Addr(), strings.Join(names, ", "))
 	srv := &http.Server{Handler: c.handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
