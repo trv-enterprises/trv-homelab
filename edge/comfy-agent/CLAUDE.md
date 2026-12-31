@@ -101,6 +101,28 @@ A workflow can only chain installed node types, so a custom node that runs
 code or fetches URLs widens what a saved workflow can do when the user runs
 it. Re-read the tool list against the catalog after installing any.
 
+## Going in circles
+
+The local model tends to repeat a failed search in slightly different words
+until the step limit. The case that led to this: it looked for a "SAM3
+loader" over 40 times, while SAM3 loads through `CheckpointLoaderSimple` and
+an official template shows it. Instructions and "you already asked that"
+replies did not stop it, so the program does (`circles.go`):
+
+- The first `search_nodes` of a request also returns matching templates. The
+  prompt says to look there first; the model often does not.
+- `search_nodes` takes `output_type`, which lists the nodes that produce a
+  connection type, real sources before pass-through nodes.
+- A search that shows no new line, a repeated call or an error counts as
+  unproductive. Three in a row add a hint; six in a row, or 14 in one request,
+  end the lookups.
+- Then, and at the step limit, the model is asked once more **without tools**
+  to answer from what it has. That note is not kept in the history.
+
+`save_workflow` checks types and names, not sense. In one test the model
+wired a mask picture where the masked photo belonged; it validated and was
+described to the user as correct. Check the wiring of a new kind of workflow.
+
 ## Built-in templates
 
 ComfyUI serves its own library of official examples, so the model can work

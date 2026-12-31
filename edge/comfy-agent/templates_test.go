@@ -45,6 +45,15 @@ func TestTemplates(t *testing.T) {
 	if out := tools.searchTemplates("qwen-image 2.1"); !strings.HasPrefix(out, "image_qwen_2_1_t2i") {
 		t.Errorf("separators should not matter: %s", out)
 	}
+	if out := tools.searchTemplates("qwen 2.1 zebra"); !strings.HasPrefix(out, "(No template has all") || !strings.Contains(out, "image_qwen_2_1_t2i") {
+		t.Errorf("closest templates should be offered: %s", out)
+	}
+	if out := tools.templatesFor(`{"query":"qwen"}`); !strings.Contains(out, "image_qwen_2_1_t2i") {
+		t.Errorf("templates should go with a node search: %s", out)
+	}
+	if out := tools.templatesFor(`{"query":"zebra"}`) + tools.templatesFor(`{"output_type":"MODEL"}`); out != "" {
+		t.Errorf("nothing to add, got %s", out)
+	}
 	out = tools.readTemplate("image_qwen_2_1_t2i")
 	for _, want := range []string{"vae/have.safetensors: installed", "vae/need.safetensors: NOT INSTALLED (from Org/repo)", `Inside subgraph "Inner"`, "stand in for a missing file:\nvae: sub\\have.safetensors"} {
 		if !strings.Contains(out, want) {

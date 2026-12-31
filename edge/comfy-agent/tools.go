@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -64,8 +65,11 @@ func (t *Tools) Defs() []map[string]any {
 
 func (t *Tools) workflowDefs() []map[string]any {
 	return []map[string]any{
-		fn("search_nodes", "Find ComfyUI node types by keyword. Matches the name, title, category and description. Returns up to 40 matches. With an empty query, lists the categories.",
-			map[string]any{"query": str("One or more words, for example: load image, ksampler, ltx, save video")}, "query"),
+		fn("search_nodes", "Find ComfyUI node types by keyword. Matches the name, title, category and description. Returns up to 40 matches. With output_type, only node types that produce that connection type, those that create it from nothing first; query may then be empty. With neither, lists the categories.",
+			map[string]any{
+				"query":       str("One or more words, for example: load image, ksampler, ltx, save video"),
+				"output_type": str("Optional connection type as node_info shows it, for example MODEL, MASK, IMAGE, CLIP. Use it to find what can feed an input."),
+			}, "query"),
 		fn("node_info", "Show one node type: its inputs (name, type, default, range, allowed choices) and its outputs with their index numbers. Call this before using a node type in a workflow.",
 			map[string]any{"name": str("Exact node type name as search_nodes returned it, for example KSampler")}, "name"),
 		fn("list_workflows", "List the saved workflows, as paths relative to the workflows folder.", map[string]any{}),
@@ -99,7 +103,7 @@ func (t *Tools) Call(name, rawArgs string) string {
 	var out string
 	switch name {
 	case "search_nodes":
-		out = t.searchNodes(text("query"))
+		out = t.searchNodes(text("query"), text("output_type"))
 	case "node_info":
 		out = t.nodeInfo(text("name"))
 	case "list_workflows":
@@ -157,9 +161,10 @@ func (t *Tools) Call(name, rawArgs string) string {
 	return out
 }
 
-func (t *Tools) searchNodes(query string) string {
+func (t *Tools) searchNodes(query, outputType string) string {
 	words := strings.Fields(strings.ToLower(query))
-	if len(words) == 0 {
+	outputType = strings.ToUpper(outputType)
+	if len(words) == 0 && outputType == "" {
 		counts := map[string]int{}
 		for _, d := range t.comfy.nodes {
 			if !d.APINode && !d.Deprecated {
@@ -185,6 +190,15 @@ func (t *Tools) searchNodes(query string) string {
 		head := strings.ToLower(d.Name + " " + d.DisplayName)
 		all := head + " " + strings.ToLower(d.Category+" "+strings.Join(d.Aliases, " ")+" "+d.Description)
 		score := 0
+		if outputType != "" {
+			if !slices.Contains(d.Outputs, outputType) {
+				continue
+			}
+			score = 100 // a node that also takes this type only passes it on
+			if slices.ContainsFunc(d.Inputs, func(in InputSpec) bool { return in.Type == outputType }) {
+				score = 1
+			}
+		}
 		for _, w := range words {
 			switch {
 			case strings.Contains(head, w):
@@ -199,8 +213,11 @@ func (t *Tools) searchNodes(query string) string {
 			hits = append(hits, hit{score, fmt.Sprintf("%s — %s [%s]", d.Name, d.DisplayName, d.Category)})
 		}
 	}
+	if len(hits) == 0 && outputType != "" {
+		return fmt.Sprintf("No installed node type produces %s and matches those words. Try output_type alone, with an empty query.", outputType)
+	}
 	if len(hits) == 0 {
-		return "No installed node type matches all of those words. Try fewer or different words. A node type that appears in a saved workflow but cannot be found here is not installed: tell the user instead of searching again."
+		return "No installed node type matches all of those words. Try fewer words, search_templates for the task, or output_type to find what can feed an input. A node type that appears in a saved workflow but cannot be found here is not installed: tell the user instead of searching again."
 	}
 	sort.Slice(hits, func(i, j int) bool {
 		if hits[i].score != hits[j].score {

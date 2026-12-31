@@ -76,24 +76,29 @@ func (t *Tools) searchTemplates(query string) string {
 		score int
 		tpl   template
 	}
-	var hits []hit
+	var hits, near []hit // near: some of the words, scored by how many
 	for _, x := range all {
 		head := plain(x.Name + " " + x.Title + " " + strings.Join(x.Models, " "))
 		rest := plain(x.category + " " + strings.Join(x.Tags, " ") + " " + x.Description)
-		score := 0
+		score, found := 0, 0
 		for _, w := range words {
 			switch {
 			case strings.Contains(head, w):
-				score += 2
+				score, found = score+2, found+1
 			case strings.Contains(rest, w):
-				score++
-			default:
-				score = -1 << 20
+				score, found = score+1, found+1
 			}
 		}
-		if score > 0 {
+		switch {
+		case found == len(words):
 			hits = append(hits, hit{score, x})
+		case found*2 >= len(words) && found > 0:
+			near = append(near, hit{found*100 + score, x})
 		}
+	}
+	intro := ""
+	if len(hits) == 0 && len(near) > 0 {
+		hits, intro = near, "(No template has all of those words. These have some of them, best match first.)\n"
 	}
 	if len(hits) == 0 {
 		return "No template matches all of those words. Try fewer words, for example only the model's name."
@@ -106,6 +111,7 @@ func (t *Tools) searchTemplates(query string) string {
 	})
 	const show = 20
 	var b strings.Builder
+	b.WriteString(intro)
 	for i, h := range hits {
 		if i == show {
 			fmt.Fprintf(&b, "(%d matches; showing %d. Add a word to narrow it.)\n", len(hits), show)
@@ -114,6 +120,24 @@ func (t *Tools) searchTemplates(query string) string {
 		fmt.Fprintf(&b, "%s — %s [%s, %s]: %s\n", h.tpl.Name, h.tpl.Title, h.tpl.category, h.tpl.Date, truncate(h.tpl.Description, 160))
 	}
 	return b.String()
+}
+
+// templatesFor adds matching templates to the first node search of a request.
+// The model is told to look at the templates first, and does not reliably do
+// it, so the program puts them in front of it.
+func (t *Tools) templatesFor(rawArgs string) string {
+	var in struct {
+		Query string `json:"query"`
+	}
+	if json.Unmarshal([]byte(rawArgs), &in) != nil || strings.TrimSpace(in.Query) == "" {
+		return ""
+	}
+	found := t.searchTemplates(in.Query)
+	if strings.HasPrefix(found, "No ") || strings.HasPrefix(found, "Error") {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSpace(found), "\n")
+	return "\n\nOfficial templates for the same words. If one does this task, read it with read_template before searching for more nodes:\n" + strings.Join(lines[:min(len(lines), 7)], "\n")
 }
 
 // plain lowers text and turns separators into spaces, so "qwen-image 2.1"

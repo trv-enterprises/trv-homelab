@@ -35,12 +35,15 @@ type LLM struct {
 }
 
 func (l *LLM) Chat(ctx context.Context, messages []Message, tools []map[string]any) (Message, error) {
-	body, err := json.Marshal(map[string]any{
+	in := map[string]any{
 		"messages":    messages,
-		"tools":       tools,
 		"temperature": 0.3,
 		"max_tokens":  6000,
-	})
+	}
+	if len(tools) > 0 {
+		in["tools"] = tools
+	}
+	body, err := json.Marshal(in)
 	if err != nil {
 		return Message{}, err
 	}
