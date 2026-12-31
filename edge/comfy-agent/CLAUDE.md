@@ -1,6 +1,7 @@
 # comfy-agent
 
-A terminal chat that lets a local language model draft ComfyUI workflows.
+A chat, in the terminal or as a web page, that lets a local language model
+draft ComfyUI workflows.
 Go, standard library only, one executable, no files read or written locally.
 Optionally it can also file a request for a model file; it never downloads one.
 
@@ -205,6 +206,25 @@ results (JSON runs near 3 characters per token; the server here has a
 (16,000 for a workflow or template that is being read).
 Apart from the memory file, nothing is stored between runs.
 
+## Chat page (`-listen`)
+
+`-listen 127.0.0.1:8189` serves the same chat as a web page (`web.go`,
+`web/`, compiled in) instead of using the terminal. It gives the model no
+new ability.
+
+- One conversation, shared by every browser that opens it. The work runs in
+  the program, so a phone that goes to sleep misses nothing. A terminal chat
+  is a separate process with its own conversation; both use the one memory
+  file.
+- **There is no login.** Who can reach the port is for the network to decide,
+  so bind it to localhost and put something with an access policy in front.
+- Requests are accepted only for the host names in `-hosts` (plus
+  localhost), and posts only from the page's own origin as JSON. Without that,
+  any web site open in a browser on an allowed machine could use the page.
+  A new name or address for the page has to be added to `-hosts`.
+- The model's text is placed as text, never as HTML, and the page's policy
+  allows no outside content. The page stores nothing in the browser.
+
 ## Build and run
 
 ```bash
@@ -212,6 +232,7 @@ go test -race ./...
 GOOS=windows GOARCH=amd64 go build -trimpath -o comfy-agent.exe .
 comfy-agent -model http://<model-host>:<port> [-comfy http://127.0.0.1:8188]
 comfy-agent -model … -ask "one request"     # answer once and exit
+comfy-agent -model … -listen 127.0.0.1:8189 -hosts mypc   # chat page
 comfy-agent -model … -publishers Comfy-Org,Lightricks   # switch model requests on
 ```
 

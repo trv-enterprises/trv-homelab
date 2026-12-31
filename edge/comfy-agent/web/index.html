@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>ComfyUI helper</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Helper</h1>
+  <a id="comfy" target="_blank" rel="noopener">ComfyUI</a>
+  <button id="memory" type="button">Memory</button>
+  <button id="new" type="button">New chat</button>
+</header>
+<main id="log" aria-live="polite">
+  <p id="empty">Describe the workflow you want. The helper saves it to the <b>agent</b> folder in ComfyUI and never runs it.</p>
+</main>
+<p id="status" role="status" hidden></p>
+<form id="form">
+  <textarea id="text" rows="1" maxlength="16000" placeholder="Message the helper" aria-label="Message the helper" enterkeyhint="send"></textarea>
+  <button id="send" type="submit">Send</button>
+  <button id="stop" type="button" hidden>Stop</button>
+</form>
+<dialog id="dialog"><h2>Memory</h2><pre id="dialogText"></pre><button id="close" type="button">Close</button></dialog>
+<script src="app.js"></script>
+</body>
+</html>

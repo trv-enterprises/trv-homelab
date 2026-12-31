@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"net/url"
@@ -56,12 +57,31 @@ type session struct {
 	maxSteps int
 	prompt   string
 	history  []Message
+	// show reports progress to whoever is watching. Kinds: thinking (a model
+	// call starts), thought (it ended), answer, tool, result, notice.
+	show func(kind, text string)
+}
+
+// showInTerminal is the show function of the terminal chat.
+func showInTerminal(kind, text string) {
+	switch kind {
+	case "thinking":
+		fmt.Print("  …thinking")
+	case "thought":
+		fmt.Printf("\r  (%s)      \n", text)
+	case "tool":
+		fmt.Println("  · " + text)
+	case "result":
+		fmt.Println("    " + strings.ReplaceAll(text, "\n", "\n    "))
+	default:
+		fmt.Println(text)
+	}
 }
 
 func (s *session) reset() {
 	prompt := s.prompt
 	if text, err := s.tools.LoadMemory(); err != nil {
-		fmt.Println("  (could not read the memory file; continuing without it)", err)
+		s.show("notice", "Could not read the memory file; continuing without it: "+err.Error())
 	} else {
 		prompt += "\n\n" + memoryText(text)
 	}
@@ -92,12 +112,12 @@ var showResult = map[string]bool{"save_workflow": true, "request_model": true, "
 
 // turn sends one user message and runs tool requests until the model answers
 // in plain text or the step limit is reached.
-func (s *session) turn(user string) {
+func (s *session) turn(ctx context.Context, user string) {
 	// Model files may have been installed since the last request, so the
 	// node list (which carries the file names) is read again. If ComfyUI
 	// does not answer, the earlier list stays in use.
 	if err := s.tools.comfy.LoadCatalog(); err != nil {
-		fmt.Println("  (could not refresh ComfyUI's node list; using the earlier one)")
+		s.show("notice", "Could not refresh ComfyUI's node list; using the earlier one.")
 	}
 	s.history = append(s.history, Message{Role: "user", Content: user})
 	defs := s.tools.Defs()
@@ -105,23 +125,31 @@ func (s *session) turn(user string) {
 	for step := 0; step < s.maxSteps; step++ {
 		s.prune()
 		start := time.Now()
-		fmt.Print("  …thinking")
-		reply, err := s.llm.Chat(s.history, defs)
-		fmt.Printf("\r  (%.0f s)      \n", time.Since(start).Seconds())
+		s.show("thinking", "")
+		reply, err := s.llm.Chat(ctx, s.history, defs)
+		s.show("thought", fmt.Sprintf("%.0f s", time.Since(start).Seconds()))
+		if ctx.Err() != nil {
+			s.show("notice", "Stopped.")
+			return
+		}
 		if err != nil {
-			fmt.Println("Could not reach the model:", err)
-			fmt.Println("Type /new to start over if this keeps happening.")
+			s.show("notice", "Could not reach the model: "+err.Error()+"\nStart a new chat if this keeps happening.")
 			return
 		}
 		s.history = append(s.history, reply)
 		if text := strings.TrimSpace(reply.Content); text != "" {
-			fmt.Println(text)
+			s.show("answer", text)
 		}
 		if len(reply.ToolCalls) == 0 {
 			return
 		}
 		for _, call := range reply.ToolCalls {
-			fmt.Printf("  · %s %s\n", call.Function.Name, truncate(strings.Join(strings.Fields(call.Function.Arguments), " "), 100))
+			if ctx.Err() != nil {
+				// Every request needs an answer for the history to stay valid.
+				s.history = append(s.history, Message{Role: "tool", ToolCallID: call.ID, Content: "Not done: the user stopped this."})
+				continue
+			}
+			s.show("tool", call.Function.Name+" "+truncate(strings.Join(strings.Fields(call.Function.Arguments), " "), 100))
 			// A lookup repeated word for word cannot return anything new;
 			// saying so stops a model that is going in circles.
 			sig := call.Function.Name + " " + call.Function.Arguments
@@ -137,12 +165,12 @@ func (s *session) turn(user string) {
 				if call.Function.Name == "save_memory" {
 					limit = 2*maxMemoryChars + 200 // every change to memory is shown whole
 				}
-				fmt.Println("    " + strings.ReplaceAll(truncate(result, limit), "\n", "\n    "))
+				s.show("result", truncate(result, limit))
 			}
 			s.history = append(s.history, Message{Role: "tool", ToolCallID: call.ID, Content: result})
 		}
 	}
-	fmt.Printf("Stopped after %d steps without a final answer. Say \"continue\" to let it go on, or /new to start over.\n", s.maxSteps)
+	s.show("notice", fmt.Sprintf("Stopped after %d steps without a final answer. Say \"continue\" to let it go on, or start a new chat.", s.maxSteps))
 }
 
 func main() {
@@ -152,6 +180,8 @@ func main() {
 	publishers := flag.String("publishers", "", "comma-separated Hugging Face publishers whose model files may be looked up and requested; empty switches model requests off")
 	maxGB := flag.Int("max-request-gb", 80, "largest single file that may be requested, in GB")
 	ask := flag.String("ask", "", "answer this one request and exit, instead of starting a chat")
+	listen := flag.String("listen", "", "serve the chat as a web page on this address, for example 127.0.0.1:8189, instead of in the terminal")
+	hosts := flag.String("hosts", "", "comma-separated names, besides localhost, under which browsers may open the page")
 	flag.Parse()
 	if *modelURL == "" {
 		fmt.Fprintln(os.Stderr, "-model is required")
@@ -191,11 +221,15 @@ func main() {
 		tools:    tools,
 		maxSteps: *maxSteps,
 		prompt:   prompt,
+		show:     showInTerminal,
+	}
+	if *listen != "" {
+		serve(s, *listen, *hosts)
 	}
 	s.reset()
 
 	if *ask != "" {
-		s.turn(*ask)
+		s.turn(context.Background(), *ask)
 		return
 	}
 	fmt.Printf("ComfyUI workflow helper. %d node types available. Workflows are saved to workflows/agent/ and never run.\n", local)
@@ -225,6 +259,6 @@ func main() {
 			fmt.Println("Started a fresh conversation.")
 			continue
 		}
-		s.turn(line)
+		s.turn(context.Background(), line)
 	}
 }

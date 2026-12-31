@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,7 +34,7 @@ type LLM struct {
 	hc   *http.Client
 }
 
-func (l *LLM) Chat(messages []Message, tools []map[string]any) (Message, error) {
+func (l *LLM) Chat(ctx context.Context, messages []Message, tools []map[string]any) (Message, error) {
 	body, err := json.Marshal(map[string]any{
 		"messages":    messages,
 		"tools":       tools,
@@ -43,7 +44,12 @@ func (l *LLM) Chat(messages []Message, tools []map[string]any) (Message, error) 
 	if err != nil {
 		return Message{}, err
 	}
-	resp, err := l.hc.Post(l.base+"/v1/chat/completions", "application/json", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.base+"/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return Message{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := l.hc.Do(req)
 	if err != nil {
 		return Message{}, err
 	}
